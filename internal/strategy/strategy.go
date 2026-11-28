@@ -6,10 +6,29 @@ import (
 	"sync"
 )
 
-type Strategy struct {
-	mu            sync.Mutex
-	next          int
+type Strategy interface {
+	Next(backends []*backend.Backend) (*backend.Backend, error)
+}
+
+type RoundRobin struct {
+	mu sync.Mutex
+	next int
+}
+
+type SmoothWeighted struct {
+	mu sync.Mutex
 	currentWeight map[*backend.Backend]int
+}
+
+//New turns a saved name into a fresh instance of the right algorithm
+func New(name string) (Strategy, error) {
+	switch name {
+	case "round_robin":
+		return &RoundRobin{}, nil
+	case "smooth_weighted_round_robin":
+		return &SmoothWeighted{currentWeight: make(map[*backend.Backend]int)}, nil
+	}
+	return nil, fmt.Errorf("unknown strategy %q", name)
 }
 
 func NewStrategy() *Strategy {
@@ -18,17 +37,17 @@ func NewStrategy() *Strategy {
 	}
 }
 
-func (s *Strategy) RoundRobin(backends []*backend.Backend) (*backend.Backend, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (r *RoundRobin) Next(backends []*backend.Backend) (*backend.Backend, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 
 	if len(backends) == 0 {
 		return nil, fmt.Errorf("no backends configured")
 	}
 
 	for range len(backends) {
-		index := s.next
-		s.next = (s.next + 1) % len(backends)
+		index := r.next
+		r.next = (r.next + 1) % len(backends)
 
 		if backends[index].Health() {
 			return backends[index], nil
@@ -38,9 +57,9 @@ func (s *Strategy) RoundRobin(backends []*backend.Backend) (*backend.Backend, er
 	return nil, fmt.Errorf("no healthy backends available")
 }
 
-func (s *Strategy) WeightedRoundRobin(backends []*backend.Backend) (*backend.Backend, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (w *SmoothWeighted) Next(backends []*backend.Backend) (*backend.Backend, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 
 	var totalWeight int
 
@@ -50,7 +69,7 @@ func (s *Strategy) WeightedRoundRobin(backends []*backend.Backend) (*backend.Bac
 			continue
 		}
 
-		s.currentWeight[backend] += backend.Weight
+		w.currentWeight[backend] += backend.Weight
 		totalWeight += backend.Weight
 	}
 
@@ -65,7 +84,7 @@ func (s *Strategy) WeightedRoundRobin(backends []*backend.Backend) (*backend.Bac
 			continue
 		}
 
-		if selected == nil || s.currentWeight[backend] > s.currentWeight[selected] {
+		if selected == nil || w.currentWeight[backend] > w.currentWeight[selected] {
 			selected = backend
 		}
 	}
@@ -75,7 +94,7 @@ func (s *Strategy) WeightedRoundRobin(backends []*backend.Backend) (*backend.Bac
 	}
 
 	// subtract one complete scheduling cycle
-	s.currentWeight[selected] -= totalWeight
+	w.currentWeight[selected] -= totalWeight
 
 	// Forward the request to the selected backend.
 	return selected, nil
