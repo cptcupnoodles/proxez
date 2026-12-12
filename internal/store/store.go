@@ -28,6 +28,17 @@ type Store struct {
 	failed   error // set after a write failure or Close; blocks further writes
 }
 
+
+// View returns a copy of the current config, with the pools sorted by name.
+// The copy ca nbe read and kept safely while the store keeps changing.
+func (s *Store) View() View {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+
+
+}
+
 // Open opens the data folder (creating it if needed), takes the lock on it,
 // rebuilds the state by replaying the log, and returns a Store ready for Do.
 // onChange is called once after recovery and again after every successful

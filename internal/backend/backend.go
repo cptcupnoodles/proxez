@@ -30,6 +30,22 @@ func New(name, address string, weight int) *Backend {
 	return backend
 }
 
+func (b *Backend) Set(w int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	b.Weight = w
+}
+
+func (b *Backend) Get() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	return b.Weight
+
+}
+
+
 func (b *Backend) RemoveBackend() error {
 	return fmt.Errorf("Cannot remove active backend")
 }
